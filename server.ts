@@ -9,7 +9,7 @@ import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
 
-const PORT = Number(process.env.DEFAULT_APP_PORT || 3000);
+const PORT = Number(process.env.DEFAULT_APP_PORT || process.env.PORT || 3000);
 const verifiedPayments = new Set<string>();
 const UPLOADS_DIR = path.resolve(process.cwd(), 'public', 'uploads');
 

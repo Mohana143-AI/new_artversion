@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -11,15 +12,15 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 
 // CRITICAL: Pass firebaseConfig.firestoreDatabaseId for Enterprise Firestore provisioning.
-// Force long-polling transport so WebChannel streaming never stalls for 10s in
-// iframe, proxy, or strict network environments ("client is offline" error).
+// Auto-detect long-polling so fast WebChannel works natively while proxied/strict networks
+// fall back automatically without stalling every request.
 export const db = (() => {
   try {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+        experimentalAutoDetectLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 15 },
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
@@ -30,6 +31,21 @@ export const db = (() => {
 })();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+export function isOfflineOrTransientError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    msg.includes('client is offline') ||
+    msg.includes('could not reach cloud firestore') ||
+    msg.includes('failed to get document because the client is offline')
+  );
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -87,8 +103,20 @@ async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration (client is offline).');
+    if (isOfflineOrTransientError(error)) {
+      try {
+        await enableNetwork(db);
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline')
+        ) {
+          console.warn(
+            'Firestore backend temporarily unreachable (check internet, ad-blocker, or firewall blocking firestore.googleapis.com).'
+          );
+        }
+      }
     }
   }
 }

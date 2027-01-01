@@ -284,9 +284,18 @@ class AppState extends ChangeNotifier {
   Future<UserProfileModel> signInWithGoogle({String preferredRole = 'customer'}) async {
     _manualAuthInProgress = true;
     try {
-      final googleUser = await GoogleSignIn().signIn();
+      final googleSignIn = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: ArtVerseConfig.googleWebClientId,
+      );
+      final googleUser = await googleSignIn.signIn();
       if (googleUser == null) throw Exception('Google Sign-In cancelled.');
       final googleAuth = await googleUser.authentication;
+      if (googleAuth.idToken == null || googleAuth.idToken!.isEmpty) {
+        throw Exception(
+          'Google Sign-In missing idToken. Add Android app (com.artverse.marketplace) + debug SHA-1 in Firebase Console (artverse-7a5a3).',
+        );
+      }
       final cred = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
@@ -296,6 +305,14 @@ class AppState extends ChangeNotifier {
       _listenUserCollections();
       notifyListeners();
       return profile;
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('ApiException: 10') || msg.contains('sign_in_failed')) {
+        throw Exception(
+          'Google Sign-In config missing (ApiException 10). Register com.artverse.marketplace + APK SHA-1 fingerprint in Firebase Console -> artverse-7a5a3, or use Email/Password sign-in.',
+        );
+      }
+      rethrow;
     } finally {
       _manualAuthInProgress = false;
     }

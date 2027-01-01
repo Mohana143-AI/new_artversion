@@ -14,6 +14,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  enableNetwork,
   getDoc,
   getDocs,
   limit,
@@ -24,7 +25,14 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isOfflineOrTransientError,
+  OperationType,
+} from '../firebase';
 import {
   INITIAL_ARTWORKS,
   INITIAL_CATEGORIES,
@@ -273,20 +281,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
       const task = (async (): Promise<UserProfile> => {
         const userPath = `users/${fbUser.uid}`;
-        try {
-          const snap = await getDoc(doc(db, 'users', fbUser.uid));
-          if (snap.exists()) {
-            const profile = snap.data() as UserProfile;
-            if (fbUser.emailVerified && !profile.emailVerified) {
-              profile.emailVerified = true;
-            }
-            await seedCatalogOnceIfNeeded(fbUser, profile.role);
-            return profile;
-          }
-        } catch (error) {
-          handleFirestoreError(error, OperationType.GET, userPath);
-        }
-
         const isAdminEmail =
           fbUser.email?.toLowerCase() === ADMIN_EMAIL && Boolean(fbUser.emailVerified);
         const assignedRole: UserRole = isAdminEmail
@@ -300,11 +294,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           100
         );
         const safeName = rawName.length >= 2 ? rawName : 'ArtVerse Member';
-        const rawSpecialty = clampStr(extraCreator?.specialty || 'Custom Art & Design', 120);
-        const safeSpecialty = rawSpecialty.length >= 2 ? rawSpecialty : 'Custom Art & Design';
-
         const now = new Date().toISOString();
-        const newProfile: UserProfile = {
+        const fallbackProfile: UserProfile = {
           uid: fbUser.uid,
           name: safeName,
           email: clampStr(fbUser.email || '', 160),
@@ -315,6 +306,45 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           emailVerified: Boolean(fbUser.emailVerified),
           createdAt: now,
         };
+
+        try {
+          const snap = await getDoc(doc(db, 'users', fbUser.uid));
+          if (snap.exists()) {
+            const profile = snap.data() as UserProfile;
+            if (fbUser.emailVerified && !profile.emailVerified) {
+              profile.emailVerified = true;
+            }
+            await seedCatalogOnceIfNeeded(fbUser, profile.role);
+            return profile;
+          }
+        } catch (error) {
+          if (isOfflineOrTransientError(error)) {
+            try {
+              await enableNetwork(db);
+              await new Promise((resolve) => setTimeout(resolve, 800));
+              const retrySnap = await getDoc(doc(db, 'users', fbUser.uid));
+              if (retrySnap.exists()) {
+                const profile = retrySnap.data() as UserProfile;
+                if (fbUser.emailVerified && !profile.emailVerified) {
+                  profile.emailVerified = true;
+                }
+                await seedCatalogOnceIfNeeded(fbUser, profile.role);
+                return profile;
+              }
+            } catch (retryError) {
+              if (isOfflineOrTransientError(retryError)) {
+                return fallbackProfile;
+              }
+              handleFirestoreError(retryError, OperationType.GET, userPath);
+            }
+          } else {
+            handleFirestoreError(error, OperationType.GET, userPath);
+          }
+        }
+
+        const rawSpecialty = clampStr(extraCreator?.specialty || 'Custom Art & Design', 120);
+        const safeSpecialty = rawSpecialty.length >= 2 ? rawSpecialty : 'Custom Art & Design';
+        const newProfile: UserProfile = fallbackProfile;
 
         const creatorId = `cr_${fbUser.uid}`;
         const creatorDoc: CreatorProfile | null =
@@ -392,9 +422,13 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setFirebaseUser(fbUser);
       setAuthReady(true);
       if (fbUser && !manualAuthInProgressRef.current) {
-        void ensureFirestoreUserProfile(fbUser).then((profile) => {
-          setCurrentUser(profile);
-        });
+        void ensureFirestoreUserProfile(fbUser)
+          .then((profile) => {
+            setCurrentUser(profile);
+          })
+          .catch(() => {
+            // Errors are logged inside handleFirestoreError; avoid unhandled rejection
+          });
       }
     });
     return unsub;

@@ -8,11 +8,21 @@ class ApiService {
 
   String get _cleanBase => baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
 
+  Map<String, dynamic> _parseJsonMap(http.Response resp) {
+    final trimmed = resp.body.trim();
+    if (trimmed.isEmpty || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
+      throw Exception(
+        'Backend API unreachable (HTTP ${resp.statusCode}) at $_cleanBase. Deploy server.ts to Render/Cloud Run and set that URL in Settings.',
+      );
+    }
+    return Map<String, dynamic>.from(jsonDecode(trimmed) as Map);
+  }
+
   Future<Map<String, dynamic>> checkHealth() async {
     final resp = await http
         .get(Uri.parse('$_cleanBase/api/health'))
-        .timeout(const Duration(seconds: 6));
-    return Map<String, dynamic>.from(jsonDecode(resp.body) as Map);
+        .timeout(const Duration(seconds: 8));
+    return _parseJsonMap(resp);
   }
 
   Future<String> uploadBase64Image(String dataUrl) async {
@@ -24,7 +34,7 @@ class ApiService {
         )
         .timeout(const Duration(seconds: 15));
 
-    final json = Map<String, dynamic>.from(jsonDecode(resp.body) as Map);
+    final json = _parseJsonMap(resp);
     if (resp.statusCode >= 400 || json['url'] == null) {
       throw Exception(json['message'] ?? 'Image upload failed');
     }
@@ -44,10 +54,9 @@ class ApiService {
             'amountInr': amountInr,
           }),
         )
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 12));
 
-    return Map<String, dynamic>.from(jsonDecode(resp.body) as Map)
-      ..['httpStatus'] = resp.statusCode;
+    return _parseJsonMap(resp)..['httpStatus'] = resp.statusCode;
   }
 
   Future<Map<String, dynamic>> verifyRazorpayPayment({
@@ -67,9 +76,8 @@ class ApiService {
             'razorpay_signature': razorpaySignature,
           }),
         )
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 12));
 
-    return Map<String, dynamic>.from(jsonDecode(resp.body) as Map)
-      ..['httpStatus'] = resp.statusCode;
+    return _parseJsonMap(resp)..['httpStatus'] = resp.statusCode;
   }
 }
