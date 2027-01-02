@@ -1,0 +1,74 @@
+name: Build ArtVerse Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "Production Express Backend URL (e.g. https://artverse-api.onrender.com)"
+        required: false
+        default: "https://new-artversion.onrender.com"
+  push:
+    paths:
+      - "ArtVerse-New/android_app/**"
+      - ".github/workflows/android-apk.yml"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.4"
+          channel: "stable"
+          cache: true
+
+      - name: Ensure Android Gradle wrapper exists
+        working-directory: ArtVerse-New/android_app
+        run: |
+          if [ ! -f android/gradlew ] || [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            TMP_DIR=$(mktemp -d)
+            flutter create --platforms=android "$TMP_DIR/tmp_app"
+            mkdir -p android/gradle/wrapper
+            cp "$TMP_DIR/tmp_app/android/gradlew" android/gradlew
+            cp "$TMP_DIR/tmp_app/android/gradlew.bat" android/gradlew.bat
+            cp "$TMP_DIR/tmp_app/android/gradle/wrapper/gradle-wrapper.jar" android/gradle/wrapper/gradle-wrapper.jar
+            chmod +x android/gradlew
+            rm -rf "$TMP_DIR"
+          fi
+
+      - name: Fetch Flutter packages
+        working-directory: ArtVerse-New/android_app
+        run: flutter pub get
+
+      - name: Run Flutter static analysis
+        working-directory: ArtVerse-New/android_app
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build Debug APK
+        working-directory: ArtVerse-New/android_app
+        run: |
+          API_URL="${{ github.event.inputs.api_url || 'https://new-artversion.onrender.com' }}"
+          flutter build apk --debug --dart-define=ARTVERSE_API_URL="$API_URL"
+
+      - name: Print Debug APK SHA-1 (for Firebase Android Google Sign-In)
+        run: |
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          fi
+
+      - name: Upload installable ArtVerse Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: artverse-android-debug-apk
+          path: ArtVerse-New/android_app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 30
