@@ -106,7 +106,7 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           DropdownButtonFormField<CreatorProfileModel>(
-            initialValue: _selectedCreator,
+            value: _selectedCreator,
             dropdownColor: ArtVerseColors.bgElevated,
             decoration: const InputDecoration(labelText: 'Creator Studio'),
             items: state.creators
@@ -116,7 +116,7 @@ class _CustomRequestsScreenState extends State<CustomRequestsScreen> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<CategoryModel>(
-            initialValue: _selectedCategory,
+            value: _selectedCategory,
             dropdownColor: ArtVerseColors.bgElevated,
             decoration: const InputDecoration(labelText: 'Category'),
             items: state.categories

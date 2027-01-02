@@ -148,7 +148,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
             const SizedBox(height: 10),
             if (order.milestones.isNotEmpty)
               DropdownButtonFormField<String>(
-                initialValue: _selectedMilestoneId,
+                value: _selectedMilestoneId,
                 dropdownColor: ArtVerseColors.bgElevated,
                 decoration: const InputDecoration(labelText: 'Milestone'),
                 items: order.milestones
@@ -203,7 +203,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
             Text('Leave a Review', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
-              initialValue: _rating,
+              value: _rating,
               dropdownColor: ArtVerseColors.bgElevated,
               items: [5, 4, 3, 2, 1]
                   .map((r) => DropdownMenuItem(value: r, child: Text('$r Stars')))
